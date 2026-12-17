@@ -1,0 +1,3036 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SiteLens — Site Inspection &amp; Audit Recorder</title>
+  <meta name="apple-mobile-web-app-title" content="SiteLens" />
+  <meta name="application-name" content="SiteLens" />
+  <meta name="theme-color" content="#0d1218" />
+  <meta name="description" content="Offline-ready Facilities Management site inspection and audit recorder with frosted-glass UI, GPS capture, photo compression, and ExcelJS report export." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <!-- Optional ExcelJS CDN for full .xlsx report export (gracefully falls back to CSV if offline/blocked) -->
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" defer></script>
+  <style>
+    :root {
+      --bg-a: #0d1218;
+      --bg-b: #171f29;
+      --glass: rgba(28, 35, 44, 0.72);
+      --glass-strong: rgba(22, 28, 36, 0.88);
+      --glass-soft: rgba(255, 255, 255, 0.045);
+      --glass-hover: rgba(255, 255, 255, 0.08);
+      --border: rgba(255, 255, 255, 0.10);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --dim: #64748b;
+      --sky: #22a7f0;
+      --sky-bright: #00b4ff;
+      --sky-hover: #38bdf8;
+      --sky-glow: rgba(34, 167, 240, 0.32);
+      --amber: #f59e0b;
+      --amber-bg: rgba(245, 158, 11, 0.15);
+      --amber-border: rgba(245, 158, 11, 0.35);
+      --emerald: #10b981;
+      --emerald-bg: rgba(16, 185, 129, 0.15);
+      --emerald-border: rgba(16, 185, 129, 0.35);
+      --rose: #f43f5e;
+      --rose-bg: rgba(244, 63, 94, 0.15);
+      --rose-border: rgba(244, 63, 94, 0.35);
+      --radius-lg: 20px;
+      --radius-md: 16px;
+      --radius-sm: 12px;
+      --rail-w: 248px;
+      --shadow-glass: 0 18px 42px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      min-height: 100%;
+      color: var(--text);
+      background:
+        radial-gradient(900px 520px at 14% -8%, rgba(34, 167, 240, 0.13), transparent 62%),
+        radial-gradient(760px 480px at 92% 6%, rgba(56, 189, 248, 0.08), transparent 60%),
+        radial-gradient(640px 420px at 65% 105%, rgba(14, 165, 233, 0.07), transparent 62%),
+        linear-gradient(155deg, var(--bg-a) 0%, #111821 48%, var(--bg-b) 100%);
+      background-attachment: fixed;
+      overflow-x: hidden;
+    }
+
+    /* Scrollbars */
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: rgba(13, 18, 24, 0.6); }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.28); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.48); }
+
+    /* App Shell */
+    .app-shell {
+      display: flex;
+      min-height: 100vh;
+    }
+
+    /* Desktop Left Navigation Rail */
+    .sidebar {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      bottom: 16px;
+      width: var(--rail-w);
+      display: flex;
+      flex-direction: column;
+      background: var(--glass);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      box-shadow: var(--shadow-glass);
+      padding: 20px 14px;
+      z-index: 40;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 4px 8px 18px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      margin-bottom: 16px;
+    }
+
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      background: #0b6aa8;
+      display: grid;
+      place-items: center;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.1;
+    }
+
+    .brand-title span { color: var(--sky-hover); }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+      font-weight: 500;
+    }
+
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+    }
+
+    .nav-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      padding: 12px 14px;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      text-align: left;
+      width: 100%;
+    }
+
+    .nav-btn:hover {
+      background: var(--glass-soft);
+      color: var(--text);
+    }
+
+    .nav-btn.active {
+      background: linear-gradient(135deg, rgba(34, 167, 240, 0.26), rgba(0, 180, 255, 0.14));
+      border-color: rgba(56, 189, 248, 0.42);
+      color: #ffffff;
+      box-shadow: 0 8px 22px rgba(34, 167, 240, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    }
+
+    .nav-btn svg {
+      width: 19px;
+      height: 19px;
+      flex-shrink: 0;
+    }
+
+    .sidebar-footer {
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, rgba(34, 167, 240, 0.35), rgba(14, 116, 144, 0.45));
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 13px;
+      color: #e0f2fe;
+      flex-shrink: 0;
+    }
+
+    .footer-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .footer-name { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Mobile Header & Bottom Nav */
+    .mobile-header {
+      display: none;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(15, 21, 28, 0.84);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .bottom-nav {
+      display: none;
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+      z-index: 45;
+      background: rgba(20, 26, 34, 0.86);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border-strong);
+      border-radius: 20px;
+      padding: 6px;
+      box-shadow: 0 16px 38px rgba(0, 0, 0, 0.55);
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+    }
+
+    .bottom-nav .nav-btn {
+      flex-direction: column;
+      justify-content: center;
+      gap: 4px;
+      padding: 8px 4px;
+      font-size: 11px;
+      border-radius: 14px;
+      text-align: center;
+    }
+
+    /* Main Content Area */
+    .main {
+      flex: 1;
+      margin-left: calc(var(--rail-w) + 32px);
+      padding: 20px 24px 40px 8px;
+      max-width: 1320px;
+      width: 100%;
+    }
+
+    .view { display: none; animation: fadeUp 0.22s ease-out; }
+    .view.active { display: block; }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Glass Cards & Surfaces */
+    .glass {
+      background: var(--glass);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-glass);
+    }
+
+    .glass-sub {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: var(--radius-md);
+    }
+
+    /* Header Banner / Top Bar */
+    .page-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+
+    .greeting {
+      font-size: clamp(22px, 3vw, 28px);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+    }
+
+    .subline {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 4px;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+
+    .pill-sky {
+      background: rgba(34, 167, 240, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #7dd3fc;
+    }
+
+    .pill-draft {
+      background: var(--amber-bg);
+      border: 1px solid var(--amber-border);
+      color: #fcd34d;
+    }
+
+    .pill-completed {
+      background: var(--emerald-bg);
+      border: 1px solid var(--emerald-border);
+      color: #6ee7b7;
+    }
+
+    .pill-muted {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--muted);
+    }
+
+    /* Buttons */
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 10px 16px;
+      border-radius: 13px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: all 0.18s ease;
+      text-decoration: none;
+    }
+
+    .btn:hover { background: rgba(255, 255, 255, 0.11); border-color: var(--border-strong); }
+    .btn:active { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--sky-bright), var(--sky));
+      border-color: rgba(125, 211, 252, 0.45);
+      color: #ffffff;
+      box-shadow: 0 8px 24px rgba(34, 167, 240, 0.30);
+    }
+    .btn-primary:hover {
+      background: linear-gradient(135deg, var(--sky-hover), var(--sky-bright));
+      box-shadow: 0 10px 28px rgba(34, 167, 240, 0.42);
+    }
+
+    .btn-danger {
+      background: var(--rose-bg);
+      border-color: var(--rose-border);
+      color: #fda4af;
+    }
+    .btn-danger:hover { background: rgba(244, 63, 94, 0.24); }
+
+    .btn-emerald {
+      background: var(--emerald-bg);
+      border-color: var(--emerald-border);
+      color: #6ee7b7;
+    }
+    .btn-emerald:hover { background: rgba(16, 185, 129, 0.24); }
+
+    .btn-sm { padding: 7px 12px; font-size: 12px; border-radius: 10px; }
+    .btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+    /* KPI Grid */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+
+    .kpi-card {
+      padding: 14px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .kpi-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 10px;
+      min-width: 0;
+    }
+
+    .kpi-label {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      min-width: 0;
+      flex: 1 1 auto;
+      overflow-wrap: anywhere;
+      line-height: 1.25;
+    }
+
+    .kpi-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 10px;
+      background: rgba(34, 167, 240, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      color: var(--sky-hover);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .kpi-icon svg { width: 15px; height: 15px; }
+
+    .kpi-value {
+      font-size: clamp(19px, 2vw, 24px);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .kpi-value.text-val { font-size: 16px; font-weight: 700; }
+
+    /* Dashboard Grid */
+    .dash-grid {
+      display: grid;
+      grid-template-columns: 1.1fr 1fr;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+
+    .card-pad { padding: 20px; }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .card-title { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+    .card-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    /* Capsule Bar Chart */
+    .chart-wrap {
+      height: 210px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-around;
+      gap: 12px;
+      padding: 28px 8px 6px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .chart-col {
+      flex: 1;
+      max-width: 78px;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .bar-val {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+    }
+
+    .bar-val.peak {
+      background: linear-gradient(135deg, var(--sky-bright), var(--sky));
+      color: #fff;
+      box-shadow: 0 4px 14px var(--sky-glow);
+    }
+
+    .bar-track {
+      width: 100%;
+      max-width: 34px;
+      flex: 1;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+    }
+
+    .bar-fill {
+      width: 100%;
+      min-height: 4px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, rgba(148, 163, 184, 0.42), rgba(100, 116, 139, 0.22));
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      transition: height 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .bar-fill.peak {
+      background: linear-gradient(180deg, var(--sky-hover) 0%, var(--sky) 65%, #0284c7 100%);
+      border-color: rgba(186, 230, 253, 0.65);
+      box-shadow: 0 0 22px rgba(34, 167, 240, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    }
+
+    .bar-label {
+      font-size: 10px;
+      color: var(--muted);
+      text-align: center;
+      line-height: 1.25;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      margin-top: 6px;
+    }
+
+    .bar-date {
+      font-size: 9px;
+      color: var(--dim);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Lists & Tables */
+    .list-stack { display: flex; flex-direction: column; gap: 10px; }
+
+    .row-card {
+      padding: 13px 15px;
+      border-radius: 15px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(255, 255, 255, 0.075);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      transition: all 0.18s ease;
+    }
+
+    .row-card:hover {
+      background: rgba(255, 255, 255, 0.065);
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+
+    .row-main { min-width: 0; flex: 1; }
+    .row-title { font-size: 13.5px; font-weight: 700; color: var(--text); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .row-meta { font-size: 12px; color: var(--muted); margin-top: 3px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .row-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }
+
+    .mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th {
+      text-align: left;
+      padding: 11px 12px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    td {
+      padding: 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      vertical-align: top;
+      color: var(--text);
+    }
+    tr:last-child td { border-bottom: none; }
+
+    /* Forms */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .form-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field.full { grid-column: 1 / -1; }
+
+    label {
+      font-size: 12px;
+      font-weight: 600;
+      color: #cbd5e1;
+      letter-spacing: 0.01em;
+    }
+
+    .req { color: var(--sky-hover); }
+
+    input[type="text"],
+    input[type="date"],
+    input[type="search"],
+    select,
+    textarea {
+      width: 100%;
+      background: rgba(12, 17, 23, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 12px;
+      padding: 11px 13px;
+      color: var(--text);
+      font-size: 13.5px;
+      outline: none;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    input::placeholder, textarea::placeholder { color: #64748b; }
+
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--sky);
+      box-shadow: 0 0 0 3px rgba(34, 167, 240, 0.22);
+    }
+
+    input:disabled, textarea:disabled {
+      opacity: 0.72;
+      background: rgba(255, 255, 255, 0.04);
+      cursor: not-allowed;
+    }
+
+    textarea { resize: vertical; min-height: 92px; line-height: 1.5; }
+    select option { background: #141c24; color: #f8fafc; }
+
+    /* Photo Grid */
+    .photo-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+      gap: 10px;
+      margin-top: 8px;
+    }
+
+    .photo-tile {
+      position: relative;
+      aspect-ratio: 1;
+      border-radius: 13px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(10, 14, 19, 0.6);
+    }
+
+    .photo-tile img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      cursor: pointer;
+    }
+
+    .photo-tile-actions {
+      position: absolute;
+      inset: auto 4px 4px 4px;
+      display: flex;
+      gap: 4px;
+      justify-content: flex-end;
+    }
+
+    .icon-chip {
+      width: 24px;
+      height: 24px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(13, 18, 24, 0.82);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .icon-chip:hover { background: var(--sky); }
+    .icon-chip.del:hover { background: var(--rose); }
+
+    /* Photo markup */
+    .modal.modal-mark { max-width: 900px; }
+    .mark-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    .mark-tool.active { background: rgba(56, 189, 248, 0.22); border-color: var(--sky); color: #fff; }
+    .mark-sep { width: 1px; height: 22px; background: var(--border); margin: 0 2px; }
+    .mark-color {
+      width: 26px; height: 26px; border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.35); cursor: pointer; padding: 0;
+    }
+    .mark-color.active { border-color: var(--sky-hover); box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.35); }
+    .mark-stage { display: flex; justify-content: center; background: rgba(0, 0, 0, 0.35); border-radius: 14px; padding: 8px; }
+    #mark-canvas.moving { cursor: move; }
+    #mark-canvas { max-width: 100%; max-height: 58vh; width: auto; height: auto; touch-action: none; cursor: crosshair; border-radius: 8px; }
+
+    .mini-thumbs {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .mini-thumbs img {
+      width: 28px;
+      height: 28px;
+      object-fit: cover;
+      border-radius: 7px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+    }
+
+    /* GPS Box */
+    .gps-box {
+      padding: 12px 14px;
+      border-radius: 13px;
+      background: rgba(34, 167, 240, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .gps-text { font-size: 12.5px; color: #cbd5e1; }
+    .gps-q-good { color: #6ee7b7; } .gps-q-fair { color: #fcd34d; } .gps-q-low { color: #fda4af; }
+
+    /* Map picker */
+    #map-box { height: 56vh; min-height: 300px; border-radius: 14px; overflow: hidden; border: 1px solid var(--border); background: #0b1118; }
+    .map-pin {
+      width: 26px; height: 26px; border-radius: 50% 50% 50% 0; background: #ef4444;
+      transform: rotate(-45deg); border: 3px solid #fff; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+    }
+    .map-pin::after { content: ''; position: absolute; width: 8px; height: 8px; border-radius: 50%; background: #fff; top: 50%; left: 50%; margin: -4px 0 0 -4px; }
+    .map-coords { margin-top: 10px; font-size: 12.5px; color: #cbd5e1; }
+    .map-coords strong { color: #7dd3fc; }
+    .gps-text strong { color: #7dd3fc; }
+
+    .maps-link {
+      color: var(--sky-hover);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .maps-link:hover { text-decoration: underline; }
+
+    /* Filters Bar */
+    .filters-bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr 180px 170px auto;
+      gap: 10px;
+      align-items: end;
+      margin-bottom: 16px;
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(7, 10, 15, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      width: 100%;
+      max-width: 780px;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--glass-strong);
+      border: 1px solid var(--border-strong);
+      border-radius: 22px;
+      box-shadow: 0 28px 64px rgba(0, 0, 0, 0.65);
+      overflow: hidden;
+      animation: fadeUp 0.2s ease-out;
+    }
+
+    .modal.modal-wide { max-width: 1080px; }
+    .modal.modal-img { max-width: 820px; background: rgba(12, 16, 22, 0.96); }
+
+    .modal-head {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .modal-body {
+      padding: 20px;
+      overflow-y: auto;
+      flex: 1;
+    }
+
+    .modal-foot {
+      padding: 14px 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* Report Preview Styling */
+    .report-sheet {
+      background: #f8fafc;
+      color: #0f172a;
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 20px;
+      border: 1px solid #cbd5e1;
+    }
+    .report-band-title {
+      background: #1e242b;
+      color: #ffffff;
+      padding: 12px 16px;
+      font-weight: 800;
+      font-size: 13px;
+      letter-spacing: 0.04em;
+      text-align: center;
+    }
+    .report-band-site {
+      background: #d9c7ae;
+      color: #1e242b;
+      padding: 8px 16px;
+      font-weight: 700;
+      font-size: 13px;
+      text-align: center;
+    }
+    .report-meta {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 14px;
+      background: #f1f5f9;
+      font-size: 12px;
+      font-weight: 600;
+      border-bottom: 1px solid #cbd5e1;
+    }
+    .report-sheet table th {
+      background: #0f4c81;
+      color: #fff;
+      border: 1px solid #cbd5e1;
+      font-size: 11px;
+      padding: 8px;
+    }
+    .report-sheet table td {
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
+      font-size: 12px;
+      padding: 8px;
+      background: #fff;
+    }
+    .closeout-box {
+      border: 1.5px dashed #dc2626;
+      background: #fef2f2;
+      color: #991b1b;
+      font-size: 11px;
+      text-align: center;
+      padding: 18px 8px;
+      border-radius: 6px;
+      font-weight: 600;
+    }
+
+    /* Toast */
+    .toast-container {
+      position: fixed;
+      top: 18px;
+      right: 18px;
+      z-index: 120;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .toast {
+      background: rgba(15, 23, 32, 0.94);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #f8fafc;
+      padding: 11px 16px;
+      border-radius: 13px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+      animation: fadeUp 0.2s ease-out;
+      max-width: 340px;
+    }
+    .toast.error { border-color: rgba(244, 63, 94, 0.55); color: #fecdd3; }
+    .toast.success { border-color: rgba(16, 185, 129, 0.5); color: #d1fae5; }
+
+    .empty-state {
+      text-align: center;
+      padding: 36px 16px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    /* Responsive Breakpoints */
+    @media (max-width: 1160px) {
+      .kpi-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+      .kpi-grid .kpi-card { grid-column: span 2; }
+      .kpi-grid .kpi-card:nth-child(n+4) { grid-column: span 3; }
+      .dash-grid { grid-template-columns: 1fr; }
+      .filters-bar { grid-template-columns: 1fr 1fr; }
+    }
+
+    @media (max-width: 760px) {
+      .sidebar { display: none; }
+      .mobile-header { display: flex; }
+      .bottom-nav { display: grid; }
+      .main {
+        margin-left: 0;
+        padding: 16px 14px 104px;
+      }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .kpi-grid .kpi-card, .kpi-grid .kpi-card:nth-child(n+4) { grid-column: auto; }
+      .kpi-grid .kpi-card:last-child { grid-column: 1 / -1; }
+      .form-grid, .form-grid-2 { grid-template-columns: 1fr; }
+      .filters-bar { grid-template-columns: 1fr; }
+      .row-card { flex-direction: column; align-items: flex-start; }
+      .row-actions { width: 100%; justify-content: flex-end; }
+      .chart-wrap { height: 185px; gap: 8px; }
+      .toast-container { top: auto; bottom: 88px; right: 12px; left: 12px; align-items: center; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Mobile Top Header -->
+  <header class="mobile-header">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <div class="brand-icon" style="width:34px;height:34px;border-radius:10px;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m7.8 10.6 1.9 1.9 3.5-3.7"/><path d="m15.4 15.4 4.6 4.6"/></svg>
+      </div>
+      <div>
+        <div class="brand-title" style="font-size:16px;">Site<span>Lens</span></div>
+        <div class="brand-sub" id="mobile-auditor-sub">Site Inspection &amp; Audit Recorder</div>
+      </div>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <!-- Desktop Left Navigation Rail -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m7.8 10.6 1.9 1.9 3.5-3.7"/><path d="m15.4 15.4 4.6 4.6"/></svg>
+        </div>
+        <div>
+          <div class="brand-title">Site<span>Lens</span></div>
+          <div class="brand-sub">Site Inspection &amp; Audit Recorder</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-btn active" data-tab="home" onclick="navigate('home')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          Home
+        </button>
+        <button class="nav-btn" data-tab="new" onclick="openNewTab()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>
+          New
+        </button>
+        <button class="nav-btn" data-tab="records" onclick="navigate('records')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          Records
+        </button>
+        <button class="nav-btn" data-tab="settings" onclick="navigate('settings')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          Settings
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="avatar" id="rail-avatar">SL</div>
+        <div style="min-width:0;">
+          <div class="footer-label">Auditor</div>
+          <div class="footer-name" id="rail-auditor">Not set</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main">
+
+      <!-- ==================== HOME VIEW ==================== -->
+      <section id="view-home" class="view active">
+        <div class="page-head">
+          <div>
+            <h1 class="greeting" id="home-greeting">Welcome back</h1>
+            <div class="subline">
+              <span id="home-date"></span>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <button class="btn" onclick="openPreviewModal('all')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              Export All
+            </button>
+            <button class="btn btn-primary" onclick="openNewTab()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>
+              New Inspection
+            </button>
+          </div>
+        </div>
+
+        <!-- 6 KPI Cards -->
+        <div class="kpi-grid">
+          <div class="glass kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">Total Inspections</span>
+              <span class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/></svg></span>
+            </div>
+            <div class="kpi-value" id="kpi-inspections">0</div>
+          </div>
+          <div class="glass kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">Observations</span>
+              <span class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span>
+            </div>
+            <div class="kpi-value" id="kpi-observations">0</div>
+          </div>
+          <div class="glass kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">Locations Inspected</span>
+              <span class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></span>
+            </div>
+            <div class="kpi-value" id="kpi-locations">0</div>
+          </div>
+          <div class="glass kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">Reports Generated</span>
+              <span class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>
+            </div>
+            <div class="kpi-value" id="kpi-reports">0</div>
+          </div>
+          <div class="glass kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">Latest Inspection</span>
+              <span class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
+            </div>
+            <div class="kpi-value text-val mono" id="kpi-latest">—</div>
+          </div>
+        </div>
+
+        <!-- Chart + Recent Records -->
+        <div class="dash-grid">
+          <div class="glass card-pad">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Observations per Inspection</h2>
+                <p class="card-sub">Up to 6 most recent sessions (oldest to newest)</p>
+              </div>
+              <span class="pill pill-muted">Capsule View</span>
+            </div>
+            <div class="chart-wrap" id="dash-chart"></div>
+          </div>
+
+          <div class="glass card-pad">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Recent Records</h2>
+                <p class="card-sub">5 most recently logged observations</p>
+              </div>
+              <button class="btn btn-sm" onclick="navigate('records')">View All</button>
+            </div>
+            <div class="list-stack" id="dash-recent-records"></div>
+          </div>
+        </div>
+
+        <!-- Inspection History -->
+        <div class="glass card-pad">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Inspection History</h2>
+              <p class="card-sub">All draft and completed inspection sessions stored on this device</p>
+            </div>
+          </div>
+          <div class="list-stack" id="dash-history-list"></div>
+        </div>
+      </section>
+
+      <!-- ==================== NEW / INSPECTION EDITOR ==================== -->
+      <section id="view-new" class="view">
+        <div class="page-head">
+          <div>
+            <h1 class="greeting">Inspection Editor</h1>
+            <div class="subline">
+              <span id="editor-session-badge"></span>
+              <span class="pill pill-muted" id="editor-autosave-label">Autosaved locally</span>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn" onclick="createBlankSession()">+ New Blank Inspection</button>
+            <button class="btn" id="btn-toggle-status" onclick="toggleSessionStatus()">Mark Complete</button>
+            <button class="btn btn-primary" onclick="openPreviewModal(activeSessionId)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              Preview / Export Excel
+            </button>
+          </div>
+        </div>
+
+        <!-- Inspection Header Card -->
+        <div class="glass card-pad" style="margin-bottom:18px;">
+          <div class="form-grid">
+            <div class="field">
+              <label for="sess-site">Site / Area</label>
+              <input id="sess-site" type="text" placeholder="Enter the site or area name" oninput="updateSessionMeta()" />
+            </div>
+            <div class="field">
+              <label for="sess-date">Inspection Date</label>
+              <input id="sess-date" type="date" onchange="updateSessionMeta()" />
+            </div>
+            <div class="field">
+              <label for="sess-auditor">Auditor name <span class="req">*</span></label>
+              <input id="sess-auditor" type="text" placeholder="Enter auditor full name" oninput="updateSessionMeta()" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Observations Header + List -->
+        <div class="glass card-pad">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Observations (<span id="sess-obs-count">0</span>)</h2>
+              <p class="card-sub">Log defects, attach up to 3 photos with markup, and capture GPS coordinates</p>
+            </div>
+            <button class="btn btn-primary" onclick="openObservationModal(null)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>
+              Add Observation
+            </button>
+          </div>
+          <div class="list-stack" id="sess-obs-list"></div>
+        </div>
+      </section>
+
+      <!-- ==================== RECORDS VIEW ==================== -->
+      <section id="view-records" class="view">
+        <div class="page-head">
+          <div>
+            <h1 class="greeting">All Records</h1>
+            <p class="subline">Search and filter observations across every inspection session</p>
+          </div>
+          <button class="btn btn-primary" onclick="openPreviewModal('all')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Export All (Excel)
+          </button>
+        </div>
+
+        <div class="glass card-pad" style="margin-bottom:16px;">
+          <div class="filters-bar">
+            <div class="field">
+              <label for="flt-ref">Reference #</label>
+              <input id="flt-ref" type="search" placeholder="e.g. AUD-2026-0014" oninput="renderRecords()" />
+            </div>
+            <div class="field">
+              <label for="flt-loc">Location</label>
+              <input id="flt-loc" type="search" placeholder="Search exact location..." oninput="renderRecords()" />
+            </div>
+            <div class="field">
+              <label for="flt-auditor">Auditor</label>
+              <select id="flt-auditor" onchange="renderRecords()">
+                <option value="">All Auditors</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="flt-date">Inspection Date</label>
+              <input id="flt-date" type="date" onchange="renderRecords()" />
+            </div>
+            <button class="btn" onclick="clearRecordFilters()">Reset</button>
+          </div>
+          <div class="card-sub" id="records-count-label">Showing 0 observations</div>
+        </div>
+
+        <div class="glass card-pad">
+          <div class="list-stack" id="records-list"></div>
+        </div>
+      </section>
+
+      <!-- ==================== SETTINGS VIEW ==================== -->
+      <section id="view-settings" class="view">
+        <div class="page-head">
+          <div>
+            <h1 class="greeting">Settings &amp; Backup</h1>
+            <p class="subline">All records stay privately inside this browser's IndexedDB storage.</p>
+          </div>
+        </div>
+
+        <div class="glass card-pad" style="max-width:720px;">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Data Backup &amp; Recovery</h2>
+              <p class="card-sub">Export a full JSON snapshot before clearing browser data or switching devices</p>
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;">
+            <button class="btn btn-primary" onclick="downloadBackup()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Download Backup (.json)
+            </button>
+            <button class="btn" onclick="document.getElementById('restore-file-input').click()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              Restore Backup
+            </button>
+            <input id="restore-file-input" type="file" accept="application/json,.json" hidden onchange="restoreBackup(event)" />
+            <button class="btn" onclick="recoverPreviousAutosave()">Recover Previous Autosave</button>
+            <button class="btn btn-danger" onclick="clearAllData()">Reset / Clear Data</button>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Mobile Bottom Navigation Bar -->
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-tab="home" onclick="navigate('home')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+      <span>Home</span>
+    </button>
+    <button class="nav-btn" data-tab="new" onclick="openNewTab()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg>
+      <span>New</span>
+    </button>
+    <button class="nav-btn" data-tab="records" onclick="navigate('records')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      <span>Records</span>
+    </button>
+    <button class="nav-btn" data-tab="settings" onclick="navigate('settings')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>Settings</span>
+    </button>
+  </nav>
+
+  <!-- ==================== OBSERVATION EDITOR MODAL ==================== -->
+  <div class="modal-backdrop" id="obs-modal">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h3 class="card-title" id="obs-modal-title">New Observation</h3>
+          <p class="card-sub">Partially completed new observations autosave automatically</p>
+        </div>
+        <button class="btn btn-sm" onclick="closeObservationModal()">Close</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid-2" style="margin-bottom:14px;">
+          <div class="field">
+            <label>Serial #</label>
+            <input id="obs-sl" type="text" class="mono" disabled />
+          </div>
+          <div class="field">
+            <label>Audit Ref #</label>
+            <input id="obs-ref" type="text" class="mono" disabled />
+          </div>
+        </div>
+
+        <div class="field" style="margin-bottom:14px;">
+          <label for="obs-location">Location <span class="req">*</span></label>
+          <input id="obs-location" type="text" placeholder="Enter the precise location of the observation" oninput="savePendingObservation()" />
+        </div>
+
+        <!-- Tap-only GPS Capture -->
+        <div class="field" style="margin-bottom:14px;">
+          <label>GPS Coordinates (optional)</label>
+          <div class="gps-box">
+            <div class="gps-text" id="obs-gps-display">No GPS captured yet</div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn btn-sm btn-primary" id="btn-capture-gps" onclick="captureGPS()">Capture GPS</button>
+              <button type="button" class="btn btn-sm" id="btn-pick-map" onclick="openMapPicker()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                Pick on map
+              </button>
+              <button type="button" class="btn btn-sm" id="btn-clear-gps" onclick="clearGPS()" style="display:none;">Clear</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="field" style="margin-bottom:14px;">
+          <label for="obs-desc">Issue Description <span class="req">*</span></label>
+          <textarea id="obs-desc" placeholder="Describe the defect, safety hazard, or maintenance issue clearly..." oninput="savePendingObservation()"></textarea>
+        </div>
+
+        <!-- Photos -->
+        <div class="field" style="margin-bottom:14px;">
+          <label>Issue Photos (Max 3 · JPEG compressed to 1600px)</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm" onclick="triggerPhotoInput('camera')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              Camera
+            </button>
+            <button type="button" class="btn btn-sm" onclick="triggerPhotoInput('gallery')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              Gallery
+            </button>
+            <span class="pill pill-muted" id="obs-photo-count">0 / 3 photos</span>
+          </div>
+          <input id="photo-camera-input" type="file" accept="image/*" capture="environment" hidden onchange="handlePhotoFiles(event)" />
+          <input id="photo-gallery-input" type="file" accept="image/*" multiple hidden onchange="handlePhotoFiles(event)" />
+          <input id="photo-replace-input" type="file" accept="image/*" hidden onchange="handleReplacePhoto(event)" />
+          <div class="photo-grid" id="obs-photo-grid"></div>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="field">
+            <label>Closeout Photo</label>
+            <input type="text" value="Added in Excel after rectification" disabled />
+          </div>
+          <div class="field">
+            <label for="obs-remarks">Remarks</label>
+            <input id="obs-remarks" type="text" placeholder="Optional corrective action or notes" oninput="savePendingObservation()" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" onclick="closeObservationModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="saveObservation()">Save Observation</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MAP PICKER MODAL ==================== -->
+  <div class="modal-backdrop" id="map-modal" style="z-index:90;">
+    <div class="modal modal-mark">
+      <div class="modal-head">
+        <div>
+          <h3 class="card-title">Pick location on map</h3>
+          <p class="card-sub">Tap the map or drag the pin. Zoom in for the exact spot. Needs internet for map tiles.</p>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="mark-tools">
+          <button type="button" class="btn btn-sm mark-tool" id="map-btn-street" onclick="setMapLayer('street')">Street</button>
+          <button type="button" class="btn btn-sm mark-tool" id="map-btn-sat" onclick="setMapLayer('sat')">Satellite</button>
+          <span class="mark-sep"></span>
+          <button type="button" class="btn btn-sm" id="map-btn-locate" onclick="mapLocateMe()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+            My location
+          </button>
+        </div>
+        <div id="map-box"></div>
+        <div class="map-coords" id="map-coords">Tap the map to place the pin</div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" onclick="closeMapPicker()">Cancel</button>
+        <button class="btn btn-primary" onclick="applyMapPick()">Use this location</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== PHOTO MARKUP MODAL ==================== -->
+  <div class="modal-backdrop" id="mark-modal" style="z-index:90;">
+    <div class="modal modal-mark">
+      <div class="modal-head">
+        <div>
+          <h3 class="card-title">Mark up photo</h3>
+          <p class="card-sub">Draw with Circle / Arrow / Pen. Use Move to drag a shape or its handles.</p>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="mark-tools">
+          <button type="button" class="btn btn-sm mark-tool" data-tool="move" onclick="setMarkTool('move')" title="Select, drag to move, drag handles to resize">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"/></svg>Move
+          </button>
+          <button type="button" class="btn btn-sm mark-tool" data-tool="circle" onclick="setMarkTool('circle')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/></svg>Circle
+          </button>
+          <button type="button" class="btn btn-sm mark-tool" data-tool="arrow" onclick="setMarkTool('arrow')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M9 5h10v10"/></svg>Arrow
+          </button>
+          <button type="button" class="btn btn-sm mark-tool" data-tool="pen" onclick="setMarkTool('pen')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>Pen
+          </button>
+          <span class="mark-sep"></span>
+          <button type="button" class="mark-color" data-color="#ef4444" style="background:#ef4444;" title="Red" onclick="setMarkColor('#ef4444')"></button>
+          <button type="button" class="mark-color" data-color="#facc15" style="background:#facc15;" title="Yellow" onclick="setMarkColor('#facc15')"></button>
+          <button type="button" class="mark-color" data-color="#ffffff" style="background:#ffffff;" title="White" onclick="setMarkColor('#ffffff')"></button>
+          <span class="mark-sep"></span>
+          <button type="button" class="btn btn-sm" onclick="deleteSelectedMark()" id="mark-del-btn">Delete shape</button>
+          <button type="button" class="btn btn-sm" onclick="undoMark()">Undo</button>
+          <button type="button" class="btn btn-sm btn-danger" onclick="clearMarks()">Clear</button>
+        </div>
+        <div class="mark-stage"><canvas id="mark-canvas"></canvas></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" onclick="closeMarkup()">Cancel</button>
+        <button class="btn btn-primary" onclick="applyMarkup()">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== EXCEL PREVIEW MODAL ==================== -->
+  <div class="modal-backdrop" id="preview-modal">
+    <div class="modal modal-wide">
+      <div class="modal-head">
+        <div>
+          <h3 class="card-title">Excel Report Preview</h3>
+          <p class="card-sub">A4 Landscape · Photos stacked in one column, label inside each photo cell</p>
+        </div>
+        <button class="btn btn-sm" onclick="closePreviewModal()">Close</button>
+      </div>
+      <div class="modal-body" id="preview-modal-body"></div>
+      <div class="modal-foot">
+        <button class="btn" onclick="closePreviewModal()">Close</button>
+        <button class="btn btn-primary" id="btn-download-excel" onclick="downloadExcelReport()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Download Excel (.xlsx)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== LIGHTBOX IMAGE MODAL ==================== -->
+  <div class="modal-backdrop" id="img-modal" onclick="closeImgModal()">
+    <div class="modal modal-img" onclick="event.stopPropagation()">
+      <div class="modal-head">
+        <span class="card-title" style="font-size:14px;">Photo Preview</span>
+        <button class="btn btn-sm" onclick="closeImgModal()">Close</button>
+      </div>
+      <div class="modal-body" style="text-align:center;">
+        <img id="img-modal-src" src="" alt="Observation photo" style="max-width:100%;max-height:70vh;border-radius:12px;" />
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <script>
+    // ==================== INDEXEDDB LAYER (auditpro / store k) ====================
+    const DB_NAME = 'auditpro';
+    const STORE_NAME = 'k';
+    const KEY_DB = 'db';
+    const KEY_BAK = 'bak';
+
+    let dbConn = null;
+    let saveTimer = null;
+    let state = null;
+    let activeSessionId = null;
+    let editingObsId = null;
+    let currentObsPhotos = [];
+    let currentObsGps = null;
+    const MAX_PHOTOS = 3;
+    let replacePhotoIdx = -1;
+    let previewTarget = 'all';
+
+    function openIDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const idb = req.result;
+          if (!idb.objectStoreNames.contains(STORE_NAME)) {
+            idb.createObjectStore(STORE_NAME);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function idbGet(key) {
+      return new Promise((resolve, reject) => {
+        const tx = dbConn.transaction(STORE_NAME, 'readonly');
+        const req = tx.objectStore(STORE_NAME).get(key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function idbSet(key, val) {
+      return new Promise((resolve, reject) => {
+        const tx = dbConn.transaction(STORE_NAME, 'readwrite');
+        tx.objectStore(STORE_NAME).put(val, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    // Debounced autosave (350ms) with rolling `bak` copy
+    function scheduleSave() {
+      clearTimeout(saveTimer);
+      const lbl = document.getElementById('editor-autosave-label');
+      if (lbl) lbl.textContent = 'Saving...';
+      saveTimer = setTimeout(async () => {
+        try {
+          const prev = await idbGet(KEY_DB);
+          if (prev) await idbSet(KEY_BAK, prev);
+          await idbSet(KEY_DB, JSON.stringify(state));
+          if (lbl) lbl.textContent = 'Autosaved locally';
+        } catch (err) {
+          console.error('Storage error', err);
+          toast('Storage limit warning — please download a backup JSON.', 'error');
+        }
+      }, 350);
+    }
+
+    // ==================== SEED DEMO DATA ====================
+    function todayISO() {
+      const d = new Date();
+      d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+      return d.toISOString().slice(0, 10);
+    }
+
+    function uid() {
+      return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+    }
+
+    // ==================== UI HELPERS ====================
+    function toast(msg, type = 'info') {
+      const box = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      el.className = `toast ${type}`;
+      el.textContent = msg;
+      box.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.25s'; }, 2800);
+      setTimeout(() => el.remove(), 3100);
+    }
+
+    function esc(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function statusBadge(status) {
+      return status === 'completed'
+        ? '<span class="pill pill-completed">Completed</span>'
+        : '<span class="pill pill-draft">Draft</span>';
+    }
+
+    function updateAuditorChrome() {
+      const active = getActiveSession();
+      const name = (active ? active.auditor : (state.sessions.find(s => (s.observations || []).length)?.auditor)) || '';
+      const nameT = name.trim();
+      document.getElementById('rail-auditor').textContent = nameT || 'Not set';
+      document.getElementById('mobile-auditor-sub').textContent = nameT ? `Auditor: ${nameT}` : 'Site Inspection & Audit Recorder';
+      const initials = nameT
+        ? nameT.split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() || '').join('')
+        : 'SL';
+      document.getElementById('rail-avatar').textContent = initials || 'SL';
+    }
+
+    // ==================== NAVIGATION ====================
+    function navigate(tab) {
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+      document.getElementById(`view-${tab}`).classList.add('active');
+      document.querySelectorAll('.nav-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.tab === tab);
+      });
+      if (tab === 'home') renderHome();
+      if (tab === 'new') renderEditor();
+      if (tab === 'records') renderRecords();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function openNewTab() {
+      const draft = state.sessions.find(s => s.status === 'draft');
+      if (draft) {
+        activeSessionId = draft.id;
+      } else {
+        createBlankSession(false);
+      }
+      navigate('new');
+    }
+
+    function createBlankSession(go = true) {
+      const sess = {
+        id: 'sess-' + uid(),
+        site: '',
+        date: todayISO(),
+        auditor: '',
+        status: 'draft',
+        createdAt: Date.now(),
+        pending: null,
+        observations: []
+      };
+      state.sessions.unshift(sess);
+      activeSessionId = sess.id;
+      scheduleSave();
+      if (go) {
+        toast('New draft inspection created', 'success');
+        navigate('new');
+      }
+    }
+
+    function openSession(id) {
+      activeSessionId = id;
+      navigate('new');
+    }
+
+    // ==================== HOME DASHBOARD ====================
+    function renderHome() {
+      updateAuditorChrome();
+      const reportableSessions = state.sessions.filter(s => (s.observations || []).length > 0);
+      const displayAuditor = (reportableSessions[0]?.auditor || state.sessions[0]?.auditor || '').trim();
+      const first = displayAuditor.split(/\s+/)[0];
+      document.getElementById('home-greeting').textContent = first ? `Welcome back, ${first}` : 'Welcome to SiteLens';
+      document.getElementById('home-date').textContent = new Date().toLocaleDateString(undefined, {
+        weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+      });
+
+      const allObs = [];
+      const locSet = new Set();
+      let latestDate = '';
+
+      reportableSessions.forEach(s => {
+        if (s.date && (!latestDate || s.date > latestDate)) latestDate = s.date;
+        (s.observations || []).forEach(o => {
+          allObs.push({ ...o, sessionId: s.id, site: s.site, sessionDate: s.date, status: s.status });
+          if (o.location && o.location.trim()) locSet.add(o.location.trim().toLowerCase());
+        });
+      });
+
+      document.getElementById('kpi-inspections').textContent = reportableSessions.length;
+      document.getElementById('kpi-observations').textContent = allObs.length;
+      document.getElementById('kpi-locations').textContent = locSet.size;
+      document.getElementById('kpi-reports').textContent = state.reports || 0;
+      document.getElementById('kpi-latest').textContent = latestDate || '—';
+
+      // Capsule Bar Chart (first 6 sessions reversed for chronological display)
+      const chartEl = document.getElementById('dash-chart');
+      const subset = reportableSessions.slice(0, 6).slice().reverse();
+      if (!subset.length) {
+        chartEl.innerHTML = '<div class="empty-state" style="width:100%;">No inspections yet. Tap New Inspection to begin.</div>';
+      } else {
+        const maxCount = Math.max(1, ...subset.map(s => (s.observations || []).length));
+        const peakVal = Math.max(...subset.map(s => (s.observations || []).length));
+        chartEl.innerHTML = subset.map(s => {
+          const count = (s.observations || []).length;
+          const isPeak = count === peakVal && count > 0;
+          const pct = Math.round((count / maxCount) * 100);
+          const shortSite = (s.site || 'Untitled').slice(0, 10);
+          const shortDate = s.date ? s.date.slice(5) : '';
+          return `
+            <div class="chart-col" title="${esc(s.site || 'Untitled')} (${esc(s.date)}): ${count} obs">
+              <div class="bar-val ${isPeak ? 'peak' : ''}">${count}</div>
+              <div class="bar-track">
+                <div class="bar-fill ${isPeak ? 'peak' : ''}" style="height:${count === 0 ? '4px' : pct + '%'}"></div>
+              </div>
+              <div class="bar-label">${esc(shortSite)}</div>
+              <div class="bar-date">${esc(shortDate)}</div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // Recent Records (top 5 by createdAt)
+      allObs.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      const recEl = document.getElementById('dash-recent-records');
+      const top5 = allObs.slice(0, 5);
+      if (!top5.length) {
+        recEl.innerHTML = '<div class="empty-state">No observations logged yet.</div>';
+      } else {
+        recEl.innerHTML = top5.map(o => `
+          <div class="row-card">
+            <div class="row-main">
+              <div class="row-title">
+                <span class="mono" style="color:var(--sky-hover);">${esc(o.ref)}</span>
+                <span>${esc(o.site || 'Untitled Site')}</span>
+                ${statusBadge(o.status)}
+              </div>
+              <div class="row-meta">
+                <span>${esc(o.location)}</span>
+                <span>•</span>
+                <span>${(o.photos || []).length} photo${(o.photos || []).length === 1 ? '' : 's'}</span>
+                <span>•</span>
+                <span class="mono">${esc(o.sessionDate || '')}</span>
+              </div>
+            </div>
+            <div class="row-actions">
+              <button class="btn btn-sm" onclick="openSession('${o.sessionId}')">Open</button>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      // Inspection History
+      const histEl = document.getElementById('dash-history-list');
+      if (!reportableSessions.length) {
+        histEl.innerHTML = '<div class="empty-state">No submitted inspection history yet. Add at least one observation to include an inspection.</div>';
+      } else {
+        histEl.innerHTML = reportableSessions.map(s => `
+          <div class="row-card">
+            <div class="row-main">
+              <div class="row-title">
+                <span>${esc(s.site || 'Untitled Inspection')}</span>
+                ${statusBadge(s.status)}
+              </div>
+              <div class="row-meta">
+                <span class="mono">${esc(s.date || '—')}</span>
+                <span>•</span>
+                <span>Auditor: ${esc(s.auditor || 'Not set')}</span>
+                <span>•</span>
+                <span>${(s.observations || []).length} observations</span>
+              </div>
+            </div>
+            <div class="row-actions">
+              <button class="btn btn-sm" onclick="openSession('${s.id}')">Open</button>
+              <button class="btn btn-sm btn-primary" onclick="openPreviewModal('${s.id}')">Export</button>
+            </div>
+          </div>
+        `).join('');
+      }
+    }
+
+    // ==================== INSPECTION EDITOR ====================
+    function getActiveSession() {
+      return state.sessions.find(s => s.id === activeSessionId) || null;
+    }
+
+    function renderEditor() {
+      const s = getActiveSession();
+      if (!s) { openNewTab(); return; }
+
+      document.getElementById('sess-site').value = s.site || '';
+      document.getElementById('sess-date').value = s.date || todayISO();
+      document.getElementById('sess-auditor').value = s.auditor || '';
+      document.getElementById('editor-session-badge').innerHTML = statusBadge(s.status);
+      document.getElementById('btn-toggle-status').textContent = s.status === 'completed' ? 'Reopen as Draft' : 'Mark Complete';
+      document.getElementById('sess-obs-count').textContent = (s.observations || []).length;
+
+      const listEl = document.getElementById('sess-obs-list');
+      if (!s.observations || !s.observations.length) {
+        listEl.innerHTML = '<div class="empty-state">No observations in this inspection yet. Tap <strong>Add Observation</strong> to record an issue.</div>';
+        return;
+      }
+
+      listEl.innerHTML = s.observations.map(o => {
+        const thumbs = (o.photos || []).slice(0, 4).map(p => `<img src="${p.data}" alt="thumb" onclick="openImgModal('${p.data}')" />`).join('');
+        const gpsHtml = o.gps
+          ? `<a class="maps-link" target="_blank" rel="noopener" href="https://maps.google.com/?q=${o.gps.lat},${o.gps.lng}">📍 ${o.gps.lat.toFixed(5)}, ${o.gps.lng.toFixed(5)}</a>`
+          : '';
+        return `
+          <div class="row-card">
+            <div class="row-main">
+              <div class="row-title">
+                <span class="pill pill-muted mono">#${o.sl}</span>
+                <span class="mono" style="color:var(--sky-hover);">${esc(o.ref)}</span>
+                <span>${esc(o.location)}</span>
+              </div>
+              <div class="row-meta" style="color:#e2e8f0;margin-top:6px;">${esc(o.desc)}</div>
+              <div class="row-meta" style="margin-top:8px;">
+                ${gpsHtml}
+                ${o.remarks ? `<span>Remark: ${esc(o.remarks)}</span>` : ''}
+                ${thumbs ? `<span class="mini-thumbs">${thumbs}</span>` : '<span>No photos</span>'}
+              </div>
+            </div>
+            <div class="row-actions">
+              <button class="btn btn-sm" onclick="openObservationModal('${o.id}')">Edit</button>
+              <button class="btn btn-sm btn-danger" onclick="deleteObservation('${o.id}')">Delete</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function updateSessionMeta() {
+      const s = getActiveSession();
+      if (!s) return;
+      s.site = document.getElementById('sess-site').value;
+      s.date = document.getElementById('sess-date').value;
+      s.auditor = document.getElementById('sess-auditor').value;
+      updateAuditorChrome();
+      scheduleSave();
+    }
+
+    function toggleSessionStatus() {
+      const s = getActiveSession();
+      if (!s) return;
+      if (s.status === 'draft' && !(s.observations || []).length) {
+        toast('Add at least one observation before completing this inspection.', 'error');
+        return;
+      }
+      s.status = s.status === 'completed' ? 'draft' : 'completed';
+      scheduleSave();
+      renderEditor();
+      toast(s.status === 'completed' ? 'Inspection marked Completed' : 'Inspection reopened as Draft', 'success');
+    }
+
+    // ==================== OBSERVATION EDITOR ====================
+    // Ref format: AUD-YYYY-MM-NNN. Serial restarts at 1 each month (based on the inspection date).
+    function refMonthKey(sess) {
+      const d = (sess && sess.date) || todayISO();
+      return /^\d{4}-\d{2}/.test(d) ? d.slice(0, 7) : todayISO().slice(0, 7);
+    }
+
+    function nextRefSerial(ym) {
+      let max = (state.refSeq && state.refSeq[ym]) || 0;
+      state.sessions.forEach(sess => (sess.observations || []).forEach(o => {
+        const m = /^AUD-(\d{4})-(\d{2})-(\d+)$/.exec(o.ref || '');
+        if (m && `${m[1]}-${m[2]}` === ym) max = Math.max(max, parseInt(m[3], 10));
+      }));
+      return max + 1;
+    }
+
+    function makeRefNumber(ym, serial) {
+      return `AUD-${ym}-${String(serial).padStart(3, '0')}`;
+    }
+
+    // Serial number (SL) restarts at 1 in every inspection
+    function nextSlNumber(sess) {
+      return Math.max(0, ...(sess.observations || []).map(o => Number(o.sl) || 0)) + 1;
+    }
+
+    function openObservationModal(obsId) {
+      const s = getActiveSession();
+      if (!s) return;
+      editingObsId = obsId;
+
+      if (obsId) {
+        const obs = s.observations.find(o => o.id === obsId);
+        if (!obs) return;
+        document.getElementById('obs-modal-title').textContent = `Edit ${obs.ref}`;
+        document.getElementById('obs-sl').value = obs.sl;
+        document.getElementById('obs-ref').value = obs.ref;
+        document.getElementById('obs-location').value = obs.location || '';
+        document.getElementById('obs-desc').value = obs.desc || '';
+        document.getElementById('obs-remarks').value = obs.remarks || '';
+        currentObsPhotos = JSON.parse(JSON.stringify(obs.photos || []));
+        currentObsGps = obs.gps ? { ...obs.gps } : null;
+      } else {
+        document.getElementById('obs-modal-title').textContent = 'New Observation';
+        document.getElementById('obs-sl').value = nextSlNumber(s);
+        document.getElementById('obs-ref').value = makeRefNumber(refMonthKey(s), nextRefSerial(refMonthKey(s)));
+        const p = s.pending || {};
+        document.getElementById('obs-location').value = p.location || '';
+        document.getElementById('obs-desc').value = p.desc || '';
+        document.getElementById('obs-remarks').value = p.remarks || '';
+        currentObsPhotos = Array.isArray(p.photos) ? JSON.parse(JSON.stringify(p.photos)) : [];
+        currentObsGps = p.gps ? { ...p.gps } : null;
+      }
+
+      renderObsGps();
+      renderObsPhotos();
+      document.getElementById('obs-modal').classList.add('open');
+    }
+
+    function closeObservationModal() {
+      stopGpsWatch();
+      gpsLive = null;
+      document.getElementById('obs-modal').classList.remove('open');
+    }
+
+    function savePendingObservation() {
+      if (editingObsId) return;
+      const s = getActiveSession();
+      if (!s) return;
+      s.pending = {
+        location: document.getElementById('obs-location').value,
+        desc: document.getElementById('obs-desc').value,
+        remarks: document.getElementById('obs-remarks').value,
+        photos: currentObsPhotos,
+        gps: currentObsGps
+      };
+      scheduleSave();
+    }
+
+    // ==================== GPS CAPTURE (best-fix averaging) ====================
+    // Watches the GPS for up to 25s and keeps the most accurate reading.
+    // Stops early once accuracy is within 5 m. Tap the button again to stop and use the best fix so far.
+    const GPS_GOOD_M = 5, GPS_MAX_MS = 25000, GPS_WARN_M = 30;
+    let gpsWatchId = null, gpsTimer = null, gpsLive = null;
+
+    function gpsQuality(acc) {
+      if (acc == null) return { cls: '', label: '' };
+      if (acc <= 10) return { cls: 'gps-q-good', label: 'Good' };
+      if (acc <= GPS_WARN_M) return { cls: 'gps-q-fair', label: 'Fair' };
+      return { cls: 'gps-q-low', label: 'Low' };
+    }
+
+    function stopGpsWatch() {
+      if (gpsWatchId !== null) navigator.geolocation.clearWatch(gpsWatchId);
+      gpsWatchId = null;
+      clearTimeout(gpsTimer);
+      gpsTimer = null;
+    }
+
+    function finishGps() {
+      const hadWatch = gpsWatchId !== null;
+      stopGpsWatch();
+      const best = gpsLive;
+      gpsLive = null;
+      if (hadWatch && best) {
+        currentObsGps = best;
+        savePendingObservation();
+        if (best.acc > GPS_WARN_M) toast(`Low accuracy (±${Math.round(best.acc)}m). Move to open sky and retry, or use Pick on map.`, 'error');
+        else toast(`GPS captured (±${Math.round(best.acc)}m)`, 'success');
+      } else if (hadWatch) {
+        toast('No GPS fix yet. Move outdoors and retry, or use Pick on map.', 'error');
+      }
+      renderObsGps();
+    }
+
+    function captureGPS() {
+      if (!navigator.geolocation) {
+        toast('Geolocation is not supported on this device/browser.', 'error');
+        return;
+      }
+      if (gpsWatchId !== null) { finishGps(); return; }   // second tap = stop and use best so far
+      gpsLive = null;
+      gpsWatchId = navigator.geolocation.watchPosition(
+        pos => {
+          const c = pos.coords;
+          if (!gpsLive || c.accuracy < gpsLive.acc) {
+            gpsLive = { lat: c.latitude, lng: c.longitude, acc: c.accuracy, ts: Date.now(), src: 'gps' };
+          }
+          renderObsGps();
+          if (gpsLive.acc <= GPS_GOOD_M) finishGps();
+        },
+        err => {
+          stopGpsWatch();
+          gpsLive = null;
+          renderObsGps();
+          if (err.code === 1) toast('Location denied. Allow location in browser site settings and tap Capture GPS again.', 'error');
+          else toast('Unable to get GPS fix. Move outdoors or use Pick on map.', 'error');
+        },
+        { enableHighAccuracy: true, timeout: GPS_MAX_MS, maximumAge: 0 }
+      );
+      gpsTimer = setTimeout(finishGps, GPS_MAX_MS);
+      renderObsGps();
+    }
+
+    function clearGPS() {
+      stopGpsWatch();
+      gpsLive = null;
+      currentObsGps = null;
+      renderObsGps();
+      savePendingObservation();
+    }
+
+    function renderObsGps() {
+      const disp = document.getElementById('obs-gps-display');
+      const capBtn = document.getElementById('btn-capture-gps');
+      const clrBtn = document.getElementById('btn-clear-gps');
+      const capturing = gpsWatchId !== null;
+      if (capturing) {
+        capBtn.textContent = 'Stop & use best';
+        clrBtn.style.display = 'none';
+        if (gpsLive) {
+          const q = gpsQuality(gpsLive.acc);
+          disp.innerHTML = `Improving… <strong>${gpsLive.lat.toFixed(6)}, ${gpsLive.lng.toFixed(6)}</strong> &nbsp;·&nbsp; <span class="${q.cls}">±${Math.round(gpsLive.acc)}m</span>`;
+        } else {
+          disp.textContent = 'Locating… keep the device still, ideally in open sky';
+        }
+        return;
+      }
+      if (currentObsGps) {
+        const g = currentObsGps;
+        let tail;
+        if (g.src === 'map' || g.acc == null) tail = '<span class="gps-q-good">Picked on map</span>';
+        else { const q = gpsQuality(g.acc); tail = `<span class="${q.cls}">±${Math.round(g.acc)}m ${q.label}</span>`; }
+        disp.innerHTML = `<strong>${g.lat.toFixed(6)}, ${g.lng.toFixed(6)}</strong> &nbsp;·&nbsp; ${tail}`;
+        capBtn.textContent = 'Recapture GPS';
+        clrBtn.style.display = 'inline-flex';
+      } else {
+        disp.textContent = 'No location captured yet';
+        capBtn.textContent = 'Capture GPS';
+        clrBtn.style.display = 'none';
+      }
+    }
+
+    // ==================== MAP PICKER (Leaflet, bundled in vendor/leaflet) ====================
+    let pickMap = null, pickMarker = null, pickAccCircle = null, pickLayers = {}, pickLayerKey = 'street', pickPoint = null, tileWarned = false;
+
+    function updateMapCoords(extra) {
+      const el = document.getElementById('map-coords');
+      el.innerHTML = pickPoint
+        ? `Selected: <strong>${pickPoint.lat.toFixed(6)}, ${pickPoint.lng.toFixed(6)}</strong>${extra ? ' &nbsp;·&nbsp; ' + extra : ''}`
+        : 'Tap the map to place the pin';
+    }
+
+    function setPickPoint(lat, lng, extra) {
+      pickPoint = { lat, lng };
+      if (!pickMarker) {
+        pickMarker = L.marker([lat, lng], {
+          draggable: true,
+          icon: L.divIcon({ className: '', html: '<div class="map-pin"></div>', iconSize: [26, 26], iconAnchor: [13, 31] })
+        }).addTo(pickMap);
+        pickMarker.on('drag', e => { const ll = e.target.getLatLng(); pickPoint = { lat: ll.lat, lng: ll.lng }; updateMapCoords(); });
+        pickMarker.on('dragend', e => { const ll = e.target.getLatLng(); pickPoint = { lat: ll.lat, lng: ll.lng }; updateMapCoords(); });
+      } else {
+        pickMarker.setLatLng([lat, lng]);
+      }
+      updateMapCoords(extra);
+    }
+
+    function setMapLayer(key) {
+      if (!pickMap) return;
+      Object.values(pickLayers).forEach(l => pickMap.removeLayer(l));
+      pickLayers[key].addTo(pickMap);
+      pickLayerKey = key;
+      document.getElementById('map-btn-street').classList.toggle('active', key === 'street');
+      document.getElementById('map-btn-sat').classList.toggle('active', key === 'sat');
+    }
+
+    function openMapPicker() {
+      if (typeof L === 'undefined') {
+        toast('Map library did not load. Reload the app and try again.', 'error');
+        return;
+      }
+      if (gpsWatchId !== null) finishGps();
+      document.getElementById('map-modal').classList.add('open');
+      const start = currentObsGps
+        ? [currentObsGps.lat, currentObsGps.lng]
+        : (state.lastMap || [25.2048, 55.2708]);
+      const startZoom = currentObsGps ? 18 : (state.lastMap ? 17 : 11);
+
+      if (!pickMap) {
+        pickMap = L.map('map-box', { zoomControl: true, maxZoom: 20 }).setView(start, startZoom);
+        const onErr = () => {
+          if (!tileWarned) { tileWarned = true; toast('Map tiles need an internet connection.', 'error'); }
+        };
+        pickLayers.street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
+        });
+        pickLayers.sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+          maxZoom: 19, attribution: 'Tiles &copy; Esri'
+        });
+        Object.values(pickLayers).forEach(l => l.on('tileerror', onErr));
+        pickMap.on('click', e => setPickPoint(e.latlng.lat, e.latlng.lng));
+        setMapLayer(pickLayerKey);
+      } else {
+        pickMap.setView(start, startZoom);
+      }
+      if (pickAccCircle) { pickMap.removeLayer(pickAccCircle); pickAccCircle = null; }
+      if (currentObsGps) setPickPoint(currentObsGps.lat, currentObsGps.lng);
+      else { pickPoint = null; if (pickMarker) { pickMap.removeLayer(pickMarker); pickMarker = null; } updateMapCoords(); }
+      setTimeout(() => pickMap.invalidateSize(), 80);
+    }
+
+    function closeMapPicker() {
+      document.getElementById('map-modal').classList.remove('open');
+    }
+
+    function mapLocateMe() {
+      if (!navigator.geolocation) { toast('Geolocation is not supported on this device/browser.', 'error'); return; }
+      const btn = document.getElementById('map-btn-locate');
+      btn.disabled = true;
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          btn.disabled = false;
+          const c = pos.coords;
+          setPickPoint(c.latitude, c.longitude, `GPS ±${Math.round(c.accuracy)}m`);
+          pickMap.setView([c.latitude, c.longitude], 19);
+          if (pickAccCircle) pickMap.removeLayer(pickAccCircle);
+          pickAccCircle = L.circle([c.latitude, c.longitude], { radius: c.accuracy, color: '#38bdf8', weight: 1, fillOpacity: 0.12 }).addTo(pickMap);
+        },
+        err => {
+          btn.disabled = false;
+          toast(err.code === 1 ? 'Location denied. Allow location in browser site settings.' : 'Unable to get your location right now.', 'error');
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    }
+
+    function applyMapPick() {
+      if (!pickPoint) { toast('Tap the map or drag the pin to choose a location first.', 'error'); return; }
+      currentObsGps = { lat: pickPoint.lat, lng: pickPoint.lng, acc: null, ts: Date.now(), src: 'map' };
+      state.lastMap = [pickPoint.lat, pickPoint.lng];
+      closeMapPicker();
+      renderObsGps();
+      savePendingObservation();
+      scheduleSave();
+      toast('Location set from map', 'success');
+    }
+
+    // Photos & Canvas JPEG Compression (max 1600px, 88% quality)
+    function triggerPhotoInput(mode) {
+      if (currentObsPhotos.length >= MAX_PHOTOS) {
+        toast('Max 3 photos per observation', 'error');
+        return;
+      }
+      document.getElementById(mode === 'camera' ? 'photo-camera-input' : 'photo-gallery-input').click();
+    }
+
+    function compressImage(file) {
+      return new Promise((resolve, reject) => {
+        if (!file.type.startsWith('image/')) return resolve(null);
+        const reader = new FileReader();
+        reader.onload = e => {
+          const img = new Image();
+          img.onload = () => {
+            const maxDim = 1600;
+            let { width, height } = img;
+            if (width > maxDim || height > maxDim) {
+              if (width >= height) {
+                height = Math.round((height * maxDim) / width);
+                width = maxDim;
+              } else {
+                width = Math.round((width * maxDim) / height);
+                height = maxDim;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+            resolve({ data: canvas.toDataURL('image/jpeg', 0.88), w: width, h: height });
+          };
+          img.onerror = reject;
+          img.src = e.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handlePhotoFiles(event) {
+      const files = Array.from(event.target.files || []);
+      event.target.value = '';
+      for (const f of files) {
+        if (!f.type.startsWith('image/')) continue;
+        if (currentObsPhotos.length >= MAX_PHOTOS) {
+          toast('Max 3 photos per observation', 'error');
+          break;
+        }
+        try {
+          const compressed = await compressImage(f);
+          if (compressed) currentObsPhotos.push(compressed);
+        } catch {
+          toast('Could not process image file.', 'error');
+        }
+      }
+      renderObsPhotos();
+      savePendingObservation();
+    }
+
+    function startReplacePhoto(idx) {
+      replacePhotoIdx = idx;
+      document.getElementById('photo-replace-input').click();
+    }
+
+    async function handleReplacePhoto(event) {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file || replacePhotoIdx < 0) return;
+      const compressed = await compressImage(file);
+      if (compressed) {
+        currentObsPhotos[replacePhotoIdx] = compressed;
+        renderObsPhotos();
+        savePendingObservation();
+      }
+      replacePhotoIdx = -1;
+    }
+
+    function removePhoto(idx) {
+      currentObsPhotos.splice(idx, 1);
+      renderObsPhotos();
+      savePendingObservation();
+    }
+
+    function renderObsPhotos() {
+      document.getElementById('obs-photo-count').textContent = `${currentObsPhotos.length} / ${MAX_PHOTOS} photos`;
+      const grid = document.getElementById('obs-photo-grid');
+      grid.innerHTML = currentObsPhotos.map((p, idx) => `
+        <div class="photo-tile">
+          <img src="${p.data}" alt="Photo ${idx + 1}" onclick="openImgModal('${p.data}')" />
+          <div class="photo-tile-actions">
+            <button type="button" class="icon-chip" title="Mark up (circle / arrow / pen)" onclick="openMarkup(${idx})">✎</button>
+            <button type="button" class="icon-chip" title="Replace" onclick="startReplacePhoto(${idx})">↻</button>
+            <button type="button" class="icon-chip del" title="Remove" onclick="removePhoto(${idx})">×</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // ==================== PHOTO MARKUP (circle / arrow / pen) ====================
+    // Markups are burned into photo.data (used by the app and Excel). The untouched
+    // original is kept in photo.orig and the shapes in photo.shapes so they can be edited again.
+    const mark = { idx: -1, img: null, shapes: [], cur: null, tool: 'circle', color: '#ef4444', sel: -1, drag: null };
+
+    function openMarkup(idx) {
+      const p = currentObsPhotos[idx];
+      if (!p) return;
+      const img = new Image();
+      img.onload = () => {
+        mark.idx = idx;
+        mark.img = img;
+        mark.shapes = JSON.parse(JSON.stringify(p.shapes || []));
+        mark.cur = null;
+        mark.sel = -1;
+        mark.drag = null;
+        const c = document.getElementById('mark-canvas');
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        setMarkTool(mark.tool);
+        setMarkColor(mark.color);
+        document.getElementById('mark-modal').classList.add('open');
+        drawMark();
+      };
+      img.src = p.orig || p.data;
+    }
+
+    function closeMarkup() {
+      document.getElementById('mark-modal').classList.remove('open');
+      mark.cur = null;
+      mark.drag = null;
+    }
+
+    function setMarkTool(t) {
+      mark.tool = t;
+      if (t !== 'move') mark.sel = -1;
+      document.querySelectorAll('.mark-tool').forEach(b => b.classList.toggle('active', b.dataset.tool === t));
+      const c = document.getElementById('mark-canvas');
+      if (c) c.classList.toggle('moving', t === 'move');
+      if (mark.img) drawMark();
+    }
+
+    function setMarkColor(c) {
+      mark.color = c;
+      // recolour the selected shape if one is selected
+      if (mark.tool === 'move' && mark.sel >= 0 && mark.shapes[mark.sel]) {
+        mark.shapes[mark.sel].col = c;
+        if (mark.img) drawMark();
+      }
+      document.querySelectorAll('.mark-color').forEach(b => b.classList.toggle('active', b.dataset.color === c));
+    }
+
+    function undoMark() { mark.shapes.pop(); mark.sel = -1; drawMark(); }
+    function clearMarks() { mark.shapes = []; mark.sel = -1; drawMark(); }
+    function deleteSelectedMark() {
+      if (mark.sel >= 0) { mark.shapes.splice(mark.sel, 1); mark.sel = -1; drawMark(); }
+      else toast('Choose Move, then tap a shape to select it.', 'info');
+    }
+
+    function lineWidthFor(w, h) { return Math.max(4, Math.round(Math.max(w, h) / 170)); }
+
+    function paintShapes(ctx, shapes, w, h) {
+      const lw = lineWidthFor(w, h);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = lw;
+      shapes.forEach(sh => {
+        ctx.strokeStyle = sh.col;
+        ctx.beginPath();
+        if (sh.t === 'c') {
+          const rx = Math.abs(sh.x2 - sh.x1) / 2, ry = Math.abs(sh.y2 - sh.y1) / 2;
+          ctx.ellipse((sh.x1 + sh.x2) / 2, (sh.y1 + sh.y2) / 2, Math.max(rx, 2), Math.max(ry, 2), 0, 0, Math.PI * 2);
+        } else if (sh.t === 'a') {
+          const ang = Math.atan2(sh.y2 - sh.y1, sh.x2 - sh.x1);
+          const head = lw * 5;
+          ctx.moveTo(sh.x1, sh.y1);
+          ctx.lineTo(sh.x2, sh.y2);
+          ctx.moveTo(sh.x2 - head * Math.cos(ang - 0.45), sh.y2 - head * Math.sin(ang - 0.45));
+          ctx.lineTo(sh.x2, sh.y2);
+          ctx.lineTo(sh.x2 - head * Math.cos(ang + 0.45), sh.y2 - head * Math.sin(ang + 0.45));
+        } else if (sh.t === 'p') {
+          sh.pts.forEach((pt, i) => (i ? ctx.lineTo(pt[0], pt[1]) : ctx.moveTo(pt[0], pt[1])));
+          if (sh.pts.length === 1) ctx.lineTo(sh.pts[0][0] + 0.1, sh.pts[0][1]);
+        }
+        ctx.stroke();
+      });
+    }
+
+    // ---- selection helpers ----
+    function shapeBox(sh) {
+      if (sh.t === 'p') {
+        const xs = sh.pts.map(q => q[0]), ys = sh.pts.map(q => q[1]);
+        return { x1: Math.min(...xs), y1: Math.min(...ys), x2: Math.max(...xs), y2: Math.max(...ys) };
+      }
+      return { x1: Math.min(sh.x1, sh.x2), y1: Math.min(sh.y1, sh.y2), x2: Math.max(sh.x1, sh.x2), y2: Math.max(sh.y1, sh.y2) };
+    }
+
+    function handlesOf(sh) {
+      if (sh.t === 'c') {
+        const b = shapeBox(sh);
+        return [{ id: 'nw', x: b.x1, y: b.y1 }, { id: 'ne', x: b.x2, y: b.y1 }, { id: 'sw', x: b.x1, y: b.y2 }, { id: 'se', x: b.x2, y: b.y2 }];
+      }
+      if (sh.t === 'a') return [{ id: 'a', x: sh.x1, y: sh.y1 }, { id: 'b', x: sh.x2, y: sh.y2 }];
+      return [];
+    }
+
+    function distSeg(px, py, x1, y1, x2, y2) {
+      const dx = x2 - x1, dy = y2 - y1;
+      const l2 = dx * dx + dy * dy;
+      let t = l2 ? ((px - x1) * dx + (py - y1) * dy) / l2 : 0;
+      t = Math.max(0, Math.min(1, t));
+      return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    }
+
+    function hitShape(sh, x, y, tol) {
+      if (sh.t === 'c') {
+        const b = shapeBox(sh);
+        const rx = Math.max((b.x2 - b.x1) / 2, 1), ry = Math.max((b.y2 - b.y1) / 2, 1);
+        const nx = (x - (b.x1 + b.x2) / 2) / (rx + tol), ny = (y - (b.y1 + b.y2) / 2) / (ry + tol);
+        return nx * nx + ny * ny <= 1;           // whole circle area is grabbable
+      }
+      if (sh.t === 'a') return distSeg(x, y, sh.x1, sh.y1, sh.x2, sh.y2) <= tol;
+      for (let i = 0; i < sh.pts.length - 1; i++) {
+        if (distSeg(x, y, sh.pts[i][0], sh.pts[i][1], sh.pts[i + 1][0], sh.pts[i + 1][1]) <= tol) return true;
+      }
+      return sh.pts.length === 1 && Math.hypot(x - sh.pts[0][0], y - sh.pts[0][1]) <= tol;
+    }
+
+    function pickShape(x, y, tol) {
+      for (let i = mark.shapes.length - 1; i >= 0; i--) if (hitShape(mark.shapes[i], x, y, tol)) return i;
+      return -1;
+    }
+
+    function pxScale() {
+      const c = document.getElementById('mark-canvas');
+      return c.width / c.getBoundingClientRect().width;   // image px per screen px
+    }
+
+    function drawMark(withHandles = true) {
+      const c = document.getElementById('mark-canvas');
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.drawImage(mark.img, 0, 0, c.width, c.height);
+      paintShapes(ctx, mark.cur ? [...mark.shapes, mark.cur] : mark.shapes, c.width, c.height);
+      if (withHandles && mark.tool === 'move' && mark.sel >= 0 && mark.shapes[mark.sel]) {
+        const sh = mark.shapes[mark.sel];
+        const k = pxScale();
+        const b = shapeBox(sh);
+        const pad = 8 * k;
+        ctx.save();
+        ctx.lineWidth = 1.5 * k;
+        ctx.setLineDash([6 * k, 5 * k]);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.strokeRect(b.x1 - pad, b.y1 - pad, b.x2 - b.x1 + 2 * pad, b.y2 - b.y1 + 2 * pad);
+        ctx.setLineDash([]);
+        handlesOf(sh).forEach(h => {
+          ctx.beginPath();
+          ctx.arc(h.x, h.y, 7 * k, 0, Math.PI * 2);
+          ctx.fillStyle = '#ffffff';
+          ctx.fill();
+          ctx.strokeStyle = '#0ea5e9';
+          ctx.lineWidth = 2.5 * k;
+          ctx.stroke();
+        });
+        ctx.restore();
+      }
+    }
+
+    function markPoint(e) {
+      const c = document.getElementById('mark-canvas');
+      const r = c.getBoundingClientRect();
+      return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height];
+    }
+
+    function moveShapeBy(sh, dx, dy) {
+      if (sh.t === 'p') sh.pts.forEach(q => { q[0] += dx; q[1] += dy; });
+      else { sh.x1 += dx; sh.x2 += dx; sh.y1 += dy; sh.y2 += dy; }
+    }
+
+    function resizeShape(sh, id, x, y) {
+      if (sh.t === 'a') {
+        if (id === 'a') { sh.x1 = x; sh.y1 = y; } else { sh.x2 = x; sh.y2 = y; }
+      } else if (sh.t === 'c') {
+        const b = shapeBox(sh);
+        let { x1, y1, x2, y2 } = b;
+        if (id.includes('w')) x1 = x; else x2 = x;
+        if (id.includes('n')) y1 = y; else y2 = y;
+        sh.x1 = Math.min(x1, x2); sh.x2 = Math.max(x1, x2);
+        sh.y1 = Math.min(y1, y2); sh.y2 = Math.max(y1, y2);
+      }
+    }
+
+    (function initMarkCanvas() {
+      const c = document.getElementById('mark-canvas');
+      c.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        c.setPointerCapture(e.pointerId);
+        const [x, y] = markPoint(e);
+        const k = pxScale();
+
+        if (mark.tool === 'move') {
+          // 1) handle of the selected shape?
+          if (mark.sel >= 0) {
+            const h = handlesOf(mark.shapes[mark.sel]).find(h => Math.hypot(h.x - x, h.y - y) <= 16 * k);
+            if (h) { mark.drag = { mode: 'resize', id: h.id }; return; }
+          }
+          // 2) pick a shape to select + move
+          const i = pickShape(x, y, 14 * k);
+          mark.sel = i;
+          if (i >= 0) {
+            mark.drag = { mode: 'move', lx: x, ly: y };
+            // keep the colour swatch in sync with the selected shape
+            document.querySelectorAll('.mark-color').forEach(b => b.classList.toggle('active', b.dataset.color === mark.shapes[i].col));
+          }
+          drawMark();
+          return;
+        }
+
+        if (mark.tool === 'pen') mark.cur = { t: 'p', col: mark.color, pts: [[x, y]] };
+        else mark.cur = { t: mark.tool === 'circle' ? 'c' : 'a', col: mark.color, x1: x, y1: y, x2: x, y2: y };
+        drawMark();
+      });
+
+      c.addEventListener('pointermove', e => {
+        const [x, y] = markPoint(e);
+        if (mark.drag && mark.sel >= 0) {
+          const sh = mark.shapes[mark.sel];
+          if (mark.drag.mode === 'move') {
+            moveShapeBy(sh, x - mark.drag.lx, y - mark.drag.ly);
+            mark.drag.lx = x; mark.drag.ly = y;
+          } else {
+            resizeShape(sh, mark.drag.id, x, y);
+          }
+          drawMark();
+          return;
+        }
+        if (!mark.cur) return;
+        if (mark.cur.t === 'p') mark.cur.pts.push([x, y]);
+        else { mark.cur.x2 = x; mark.cur.y2 = y; }
+        drawMark();
+      });
+
+      const end = () => {
+        if (mark.drag) { mark.drag = null; drawMark(); return; }
+        if (!mark.cur) return;
+        const sh = mark.cur;
+        mark.cur = null;
+        const tiny = sh.t === 'p' ? false : Math.hypot(sh.x2 - sh.x1, sh.y2 - sh.y1) < c.width / 120;
+        if (!tiny) {
+          if (sh.t === 'c') { const b = shapeBox(sh); sh.x1 = b.x1; sh.y1 = b.y1; sh.x2 = b.x2; sh.y2 = b.y2; }
+          mark.shapes.push(sh);
+        }
+        drawMark();
+      };
+      c.addEventListener('pointerup', end);
+      c.addEventListener('pointercancel', end);
+    })();
+
+    function applyMarkup() {
+      const p = currentObsPhotos[mark.idx];
+      if (!p) { closeMarkup(); return; }
+      if (!mark.shapes.length) {
+        // nothing drawn: restore the original photo
+        if (p.orig) { p.data = p.orig; }
+        delete p.orig;
+        delete p.shapes;
+      } else {
+        if (!p.orig) p.orig = p.data;
+        mark.cur = null;
+        drawMark(false);
+        p.data = document.getElementById('mark-canvas').toDataURL('image/jpeg', 0.9);
+        p.shapes = JSON.parse(JSON.stringify(mark.shapes));
+      }
+      closeMarkup();
+      renderObsPhotos();
+      savePendingObservation();
+    }
+
+    function saveObservation() {
+      const s = getActiveSession();
+      if (!s) return;
+      const location = document.getElementById('obs-location').value.trim();
+      const desc = document.getElementById('obs-desc').value.trim();
+      const remarks = document.getElementById('obs-remarks').value.trim();
+
+      if (!(s.auditor || '').trim()) {
+        toast('Auditor name is required before saving an observation.', 'error');
+        return;
+      }
+      if (!location || !desc) {
+        toast('Location and description are required.', 'error');
+        return;
+      }
+
+      if (editingObsId) {
+        const idx = s.observations.findIndex(o => o.id === editingObsId);
+        if (idx >= 0) {
+          s.observations[idx] = {
+            ...s.observations[idx],
+            location, desc, remarks,
+            photos: currentObsPhotos,
+            gps: currentObsGps
+          };
+        }
+        toast('Observation updated', 'success');
+      } else {
+        const ym = refMonthKey(s);
+        const serial = nextRefSerial(ym);
+        if (!state.refSeq) state.refSeq = {};
+        state.refSeq[ym] = serial;
+        const newObs = {
+          id: 'obs-' + uid(),
+          sl: nextSlNumber(s),
+          ref: makeRefNumber(ym, serial),
+          location, desc, remarks,
+          photos: currentObsPhotos,
+          gps: currentObsGps,
+          createdAt: Date.now()
+        };
+        s.observations.unshift(newObs);
+        s.pending = null;
+        toast(`Saved ${newObs.ref}`, 'success');
+      }
+
+      scheduleSave();
+      closeObservationModal();
+      renderEditor();
+    }
+
+    function deleteObservation(obsId) {
+      const s = getActiveSession();
+      if (!s) return;
+      if (!confirm('Permanently delete this observation? There is no undo.')) return;
+      s.observations = s.observations.filter(o => o.id !== obsId);
+      scheduleSave();
+      renderEditor();
+      toast('Observation deleted', 'success');
+    }
+
+    function openImgModal(src) {
+      document.getElementById('img-modal-src').src = src;
+      document.getElementById('img-modal').classList.add('open');
+    }
+
+    function closeImgModal() {
+      document.getElementById('img-modal').classList.remove('open');
+    }
+
+    // ==================== RECORDS SCREEN ====================
+    function renderRecords() {
+      // Populate auditor dropdown
+      const sel = document.getElementById('flt-auditor');
+      const prevVal = sel.value;
+      const auditors = [...new Set(state.sessions.map(s => (s.auditor || '').trim()).filter(Boolean))];
+      sel.innerHTML = '<option value="">All Auditors</option>' + auditors.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
+      sel.value = prevVal;
+
+      const qRef = (document.getElementById('flt-ref').value || '').trim().toLowerCase();
+      const qLoc = (document.getElementById('flt-loc').value || '').trim().toLowerCase();
+      const qAud = sel.value;
+      const qDate = document.getElementById('flt-date').value;
+
+      const rows = [];
+      state.sessions.forEach(s => {
+        (s.observations || []).forEach(o => {
+          rows.push({ ...o, sessionId: s.id, site: s.site, auditor: s.auditor || '', sessionDate: s.date, status: s.status });
+        });
+      });
+
+      rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      const filtered = rows.filter(r => {
+        if (qRef && !String(r.ref || '').toLowerCase().includes(qRef)) return false;
+        if (qLoc && !String(r.location || '').toLowerCase().includes(qLoc)) return false;
+        if (qAud && r.auditor !== qAud) return false;
+        if (qDate && r.sessionDate !== qDate) return false;
+        return true;
+      });
+
+      document.getElementById('records-count-label').textContent = `Showing ${filtered.length} of ${rows.length} observations`;
+      const listEl = document.getElementById('records-list');
+      if (!filtered.length) {
+        listEl.innerHTML = '<div class="empty-state">No observations match your current filters.</div>';
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(r => {
+        const gpsHtml = r.gps
+          ? `<a class="maps-link" target="_blank" rel="noopener" href="https://maps.google.com/?q=${r.gps.lat},${r.gps.lng}">📍 ${r.gps.lat.toFixed(5)}, ${r.gps.lng.toFixed(5)}</a>`
+          : '';
+        return `
+          <div class="row-card">
+            <div class="row-main">
+              <div class="row-title">
+                <span class="mono" style="color:var(--sky-hover);">${esc(r.ref)}</span>
+                <span>${esc(r.location)}</span>
+                ${statusBadge(r.status)}
+              </div>
+              <div class="row-meta" style="color:#e2e8f0;">${esc(r.desc)}</div>
+              <div class="row-meta">
+                <span>${esc(r.site || 'Untitled')}</span>
+                <span>•</span>
+                <span>Auditor: ${esc(r.auditor || 'Not set')}</span>
+                <span>•</span>
+                <span class="mono">${esc(r.sessionDate || '')}</span>
+                <span>•</span>
+                <span>${(r.photos || []).length} photo${(r.photos || []).length === 1 ? '' : 's'}</span>
+                ${gpsHtml ? `<span>•</span>${gpsHtml}` : ''}
+              </div>
+            </div>
+            <div class="row-actions">
+              <button class="btn btn-sm" onclick="openSession('${r.sessionId}')">Open Session</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function clearRecordFilters() {
+      document.getElementById('flt-ref').value = '';
+      document.getElementById('flt-loc').value = '';
+      document.getElementById('flt-auditor').value = '';
+      document.getElementById('flt-date').value = '';
+      renderRecords();
+    }
+
+    // ==================== SETTINGS & BACKUP ====================
+    function downloadBackup() {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `sitelens-backup-${todayISO()}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      toast('Backup downloaded', 'success');
+    }
+
+    function restoreBackup(event) {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (!parsed || !Array.isArray(parsed.sessions)) {
+            toast('Invalid backup file.', 'error');
+            return;
+          }
+          state = parsed;
+          scheduleSave();
+          updateAuditorChrome();
+          renderHome();
+          toast('Backup restored successfully', 'success');
+        } catch {
+          toast('Invalid backup file.', 'error');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    async function recoverPreviousAutosave() {
+      if (!confirm('Replace current data with the previous rolling autosave?')) return;
+      try {
+        const bak = await idbGet(KEY_BAK);
+        if (!bak) {
+          toast('No previous autosave found yet.', 'error');
+          return;
+        }
+        state = JSON.parse(bak);
+        await idbSet(KEY_DB, JSON.stringify(state));
+        updateAuditorChrome();
+        renderHome();
+        toast('Previous autosave recovered', 'success');
+      } catch {
+        toast('Could not recover autosave.', 'error');
+      }
+    }
+
+    async function clearAllData() {
+      if (!confirm('Clear all inspections and reset SiteLens on this browser?')) return;
+      state = { auditor: '', sl: 1, ctr: 1, reports: 0, sessions: [] };
+      await idbSet(KEY_DB, JSON.stringify(state));
+      updateAuditorChrome();
+      navigate('settings');
+      toast('All data cleared', 'success');
+    }
+
+    // ==================== EXCEL PREVIEW & EXPORT ====================
+    function getTargetSessions() {
+      return (previewTarget === 'all'
+        ? state.sessions
+        : state.sessions.filter(s => s.id === previewTarget)).filter(s => (s.observations || []).length > 0);
+    }
+
+    function openPreviewModal(target) {
+      previewTarget = target;
+      const sessions = getTargetSessions();
+      if (!sessions.length) {
+        toast('No inspections available to export.', 'error');
+        return;
+      }
+
+      const body = document.getElementById('preview-modal-body');
+      body.innerHTML = sessions.map(s => {
+        const obs = s.observations || [];
+        const rowsHtml = obs.length
+          ? obs.map(o => {
+              const gpsTxt = o.gps ? `<div style="font-size:10px;color:#0369a1;margin-top:4px;">GPS: ${o.gps.lat.toFixed(5)}, ${o.gps.lng.toFixed(5)}</div>` : '';
+              const photos = (o.photos || []).slice(0, MAX_PHOTOS);
+              const photoHtml = photos.length
+                ? photos.map((ph, i) => `
+                    <div style="text-align:center;margin-bottom:6px;">
+                      <div style="font-size:9px;font-weight:700;color:#0f4c81;letter-spacing:.04em;margin-bottom:2px;">Photo ${i + 1}</div>
+                      <img src="${ph.data}" style="max-width:150px;max-height:110px;border-radius:4px;" />
+                    </div>`).join('')
+                : '<span style="color:#94a3b8;">No photos</span>';
+              return `
+                <tr>
+                  <td>${o.sl}</td>
+                  <td class="mono">${esc(o.ref)}</td>
+                  <td>${esc(o.location)}${gpsTxt}</td>
+                  <td>${esc(o.desc)}</td>
+                  <td style="text-align:center;">${photoHtml}</td>
+                  <td><div class="closeout-box">Insert closeout photo after rectification</div></td>
+                  <td>${esc(o.remarks || '')}</td>
+                </tr>
+              `;
+            }).join('')
+          : `<tr><td colspan="7" style="text-align:center;color:#64748b;padding:18px;">No observations recorded in this session.</td></tr>`;
+
+        return `
+          <div class="report-sheet">
+            <div class="report-band-title">Site Inspection and Audit Report - ${esc(s.site || 'Untitled Site / Area')}</div>
+            <div class="report-meta">
+              <span>Date: ${esc(s.date || '—')}</span>
+              <span>Auditor: ${esc(s.auditor || 'Not set')}</span>
+              <span>Total Observations: ${obs.length}</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>SL</th><th>Audit Ref</th><th>Location</th><th>Issue Description</th>
+                    <th>Photos</th><th>Closeout Photo</th><th>Remarks</th>
+                  </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('preview-modal').classList.add('open');
+    }
+
+    function closePreviewModal() {
+      document.getElementById('preview-modal').classList.remove('open');
+    }
+
+    function sanitizeSheetName(name, used) {
+      let clean = (name || 'Inspection').replace(/[\\/*?:\[\]]/g, ' ').trim().slice(0, 28) || 'Sheet';
+      if (!used.has(clean)) { used.add(clean); return clean; }
+      const suffix = '-' + Math.random().toString(36).slice(2, 5);
+      const unique = (clean.slice(0, 28 - suffix.length) + suffix);
+      used.add(unique);
+      return unique;
+    }
+
+    async function downloadExcelReport() {
+      const sessions = getTargetSessions();
+      if (!sessions.length) return;
+      const btn = document.getElementById('btn-download-excel');
+      btn.disabled = true;
+      btn.textContent = 'Generating...';
+
+      try {
+        if (!window.ExcelJS) {
+          exportFallbackCSV(sessions);
+          return;
+        }
+
+        const wb = new ExcelJS.Workbook();
+        wb.creator = 'SiteLens';
+        wb.created = new Date();
+        const usedNames = new Set();
+
+        // Column layout: photos live in ONE column (stacked), each preceded by a small "Photo n" label row.
+        const COLS = [
+          { title: 'SL', width: 7 },
+          { title: 'Audit Ref', width: 19 },
+          { title: 'Location', width: 28 },
+          { title: 'Issue Description', width: 38 },
+          { title: 'Photos', width: 46 },
+          { title: 'Closeout Photo', width: 28 },
+          { title: 'Remarks', width: 26 }
+        ];
+        const PHOTO_COL = 5;
+        const PHOTO_ROW_H = 172;  // pt, one row per photo (label sits at the top of the same cell)
+        const LABEL_PX = 20;      // px reserved at the top of the photo cell for the "Photo n" text
+        const NO_PHOTO_H = 70;
+        const EMU = 9525;     // EMU per pixel
+        const line = (c) => ({ style: 'thin', color: { argb: c || 'FFCBD5E1' } });
+        const lines = (txt, w) => String(txt || '').split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / (w * 1.0))), 0);
+
+        for (const s of sessions) {
+          const wsName = sanitizeSheetName(s.site || `Inspection ${s.date || todayISO()}`, usedNames);
+          const ws = wb.addWorksheet(wsName, {
+            views: [{ state: 'frozen', xSplit: 2, ySplit: 3 }],
+            pageSetup: {
+              paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+              margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 }
+            }
+          });
+          COLS.forEach((c, i) => { ws.getColumn(i + 1).width = c.width; });
+          const totalCols = COLS.length;
+          const obs = (s.observations || []).slice().sort((a, b) => (Number(a.sl) || 0) - (Number(b.sl) || 0) || (a.createdAt || 0) - (b.createdAt || 0));
+
+          // Row 1: compact title
+          ws.mergeCells(1, 1, 1, totalCols);
+          const c1 = ws.getCell(1, 1);
+          c1.value = `Site Inspection and Audit Report - ${s.site || 'Untitled Site / Area'}`;
+          c1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E242B' } };
+          c1.font = { name: 'Calibri', size: 12, bold: true, color: { argb: 'FFFFFFFF' } };
+          c1.alignment = { vertical: 'middle', horizontal: 'center' };
+          ws.getRow(1).height = 24;
+
+          // Row 2: slim info line
+          ws.mergeCells(2, 1, 2, totalCols);
+          const c2 = ws.getCell(2, 1);
+          c2.value = `Inspection Date: ${s.date || '—'}    |    Auditor: ${s.auditor || 'Not set'}    |    Total Observations: ${obs.length}`;
+          c2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+          c2.font = { name: 'Calibri', size: 9, color: { argb: 'FF334155' } };
+          c2.alignment = { vertical: 'middle', horizontal: 'center' };
+          ws.getRow(2).height = 17;
+
+          // Row 3: column headers
+          const hRow = ws.getRow(3);
+          COLS.forEach((c, idx) => {
+            const cell = hRow.getCell(idx + 1);
+            cell.value = c.title;
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F4C81' } };
+            cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+            cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+            cell.border = { top: line('FF0F4C81'), left: line('FF0F4C81'), bottom: line('FF0F4C81'), right: line('FF0F4C81') };
+          });
+          hRow.height = 22;
+          ws.pageSetup.printTitlesRow = '1:3';
+
+          let r = 4;
+          for (const o of obs) {
+            const photos = (o.photos || []).slice(0, MAX_PHOTOS);
+            const k = photos.length;
+            const blockRows = Math.max(1, k);
+            const heights = [];
+            if (k) { for (let i = 0; i < k; i++) heights.push(PHOTO_ROW_H); } else heights.push(NO_PHOTO_H);
+
+            const locText = o.gps ? `${o.location}\nGPS: ${o.gps.lat.toFixed(5)}, ${o.gps.lng.toFixed(5)}` : (o.location || '');
+            // make sure long text still fits inside the (merged) block
+            const needPt = Math.max(lines(locText, COLS[2].width), lines(o.desc, COLS[3].width), lines(o.remarks, COLS[6].width)) * 13 + 14;
+            const havePt = heights.reduce((a, b) => a + b, 0);
+            if (needPt > havePt) {
+              const extra = needPt - havePt;
+              if (k) { for (let i = 0; i < k; i++) heights[i] += extra / k; } else heights[0] += extra;
+            }
+            heights.forEach((h, i) => { ws.getRow(r + i).height = h; });
+            const rEnd = r + blockRows - 1;
+
+            // Merged info cells (style the master first, then merge so every cell keeps the border)
+            const vals = { 1: o.sl, 2: o.ref, 3: locText, 4: o.desc, 6: 'Insert closeout photo after rectification', 7: o.remarks || '' };
+            for (const c of [1, 2, 3, 4, 6, 7]) {
+              const cell = ws.getCell(r, c);
+              cell.value = vals[c];
+              cell.font = { name: 'Calibri', size: 10 };
+              cell.alignment = { vertical: 'middle', horizontal: c <= 2 ? 'center' : 'left', wrapText: true };
+              cell.border = { top: line(), left: line(), bottom: line(), right: line() };
+              if (c === 6) {
+                cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+                cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF2F2' } };
+                cell.font = { name: 'Calibri', size: 9, italic: true, color: { argb: 'FF991B1B' } };
+                const d = { style: 'dashed', color: { argb: 'FFDC2626' } };
+                cell.border = { top: d, left: d, bottom: d, right: d };
+              }
+              if (blockRows > 1) ws.mergeCells(r, c, rEnd, c);
+            }
+
+            // Photos column
+            if (!k) {
+              const cell = ws.getCell(r, PHOTO_COL);
+              cell.value = 'No photos';
+              cell.font = { name: 'Calibri', size: 9, italic: true, color: { argb: 'FF94A3B8' } };
+              cell.alignment = { vertical: 'middle', horizontal: 'center' };
+              cell.border = { top: line(), left: line(), bottom: line(), right: line() };
+            }
+            const colPx = Math.floor(COLS[PHOTO_COL - 1].width * 7);
+            photos.forEach((ph, i) => {
+              const pr = r + i;           // one row per photo
+              const cell = ws.getCell(pr, PHOTO_COL);
+              // "Photo n" text lives in the SAME cell as the picture (top of the cell, picture sits below it)
+              cell.value = `Photo ${i + 1}`;
+              cell.font = { name: 'Calibri', size: 8, bold: true, color: { argb: 'FF0F4C81' } };
+              cell.alignment = { vertical: 'top', horizontal: 'center' };
+              cell.border = { top: line(), left: line(), right: line(), bottom: line() };
+
+              // Fit the photo inside the cell under the label (aspect kept, centred, margin), anchored to the cell
+              const rowPx = Math.floor(heights[i] * 96 / 72);
+              const pad = 6;
+              const availW = colPx - 2 * pad;
+              const availH = rowPx - LABEL_PX - pad;
+              const pw = ph.w || 400, phh = ph.h || 300;
+              const ratio = Math.min(availW / pw, availH / phh);
+              const w = Math.max(20, Math.floor(pw * ratio));
+              const h = Math.max(20, Math.floor(phh * ratio));
+              const offX = Math.floor((colPx - w) / 2);
+              const offY = LABEL_PX + Math.floor((availH - h) / 2);
+              const imgId = wb.addImage({ base64: ph.data, extension: 'jpeg' });
+              ws.addImage(imgId, {
+                tl: { nativeCol: PHOTO_COL - 1, nativeColOff: offX * EMU, nativeRow: pr - 1, nativeRowOff: offY * EMU },
+                br: { nativeCol: PHOTO_COL - 1, nativeColOff: (offX + w) * EMU, nativeRow: pr - 1, nativeRowOff: (offY + h) * EMU },
+                editAs: 'twoCell'
+              });
+            });
+
+            r = rEnd + 1;
+          }
+        }
+
+        const buffer = await wb.xlsx.writeBuffer();
+        const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        const fname = previewTarget === 'all'
+          ? `sitelens-report-${todayISO()}.xlsx`
+          : `sitelens-${(sessions[0].site || 'report').replace(/[^a-z0-9]/gi, '_')}-${todayISO()}.xlsx`;
+        a.download = fname;
+        a.click();
+        URL.revokeObjectURL(a.href);
+
+        state.reports = (state.reports || 0) + 1;
+        scheduleSave();
+        renderHome();
+        toast('Excel report downloaded!', 'success');
+      } catch (err) {
+        console.error(err);
+        exportFallbackCSV(sessions);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Download Excel (.xlsx)';
+      }
+    }
+
+    function exportFallbackCSV(sessions) {
+      const escCsv = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const lines = [['Site', 'Date', 'Auditor', 'Status', 'SL', 'Audit Ref', 'Location', 'GPS', 'Description', 'Photos', 'Remarks'].map(escCsv).join(',')];
+      sessions.forEach(s => {
+        (s.observations || []).forEach(o => {
+          lines.push([
+            s.site, s.date, s.auditor, s.status, o.sl, o.ref, o.location,
+            o.gps ? `${o.gps.lat.toFixed(5)}, ${o.gps.lng.toFixed(5)}` : '',
+            o.desc, (o.photos || []).length, o.remarks || ''
+          ].map(escCsv).join(','));
+        });
+      });
+      const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `SiteLens_Report_${todayISO()}.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      state.reports = (state.reports || 0) + 1;
+      scheduleSave();
+      renderHome();
+      toast('ExcelJS unavailable — downloaded CSV report instead.', 'success');
+    }
+
+    // ==================== BOOT ====================
+    async function boot() {
+      try {
+        dbConn = await openIDB();
+        const raw = await idbGet(KEY_DB);
+        if (raw) {
+          state = JSON.parse(raw);
+          if (!Array.isArray(state.sessions)) state.sessions = [];
+        } else {
+          state = { auditor: '', sl: 1, ctr: 1, reports: 0, sessions: [] };
+          await idbSet(KEY_DB, JSON.stringify(state));
+        }
+      } catch (err) {
+        console.warn('IndexedDB unavailable, running in memory', err);
+        state = { auditor: '', sl: 1, ctr: 1, reports: 0, sessions: [] };
+      }
+
+      if (navigator.storage?.persist) {
+        navigator.storage.persist().catch(() => {});
+      }
+
+      normalizeState();
+      updateAuditorChrome();
+      navigate('home');
+    }
+
+    function normalizeState() {
+      if (!state || typeof state !== 'object') state = { sl: 1, ctr: 1, reports: 0, sessions: [] };
+      if (!Array.isArray(state.sessions)) state.sessions = [];
+      state.sessions.forEach(s => {
+        if (!Array.isArray(s.observations) && Array.isArray(s.obs)) {
+          s.observations = s.obs.map(o => ({
+            ...o,
+            location: o.location ?? o.loc ?? '',
+            photos: (o.photos || []).map(p => ({ data: p.data ?? p.d, w: p.w, h: p.h })),
+            createdAt: o.createdAt ?? o.t ?? Date.now()
+          }));
+        }
+        if (!Array.isArray(s.observations)) s.observations = [];
+        if (!s.createdAt) s.createdAt = s.created || Date.now();
+        delete s.obs;
+      });
+      if (!Number.isFinite(state.sl)) state.sl = 1;
+      if (!Number.isFinite(state.ctr)) state.ctr = 1;
+      if (!Number.isFinite(state.reports)) state.reports = 0;
+    }
+
+    window.addEventListener('DOMContentLoaded', boot);
+  </script>
+</body>
+</html>
+
